@@ -1,0 +1,903 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'talharehman2014@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isVerifiedDealerOwner(dealerId) {
+      return isValidId(dealerId)
+        && exists(/databases/$(database)/documents/dealers/$(dealerId))
+        && get(/databases/$(database)/documents/dealers/$(dealerId)).data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/dealers/$(dealerId)).data.verificationStatus == 'verified';
+    }
+
+    function userCanPostAds() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || !('canPostAds' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canPostAds == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'phone', 'city', 'role',
+          'walletBalancePkr', 'canPostAds', 'photoURL', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidString(data.displayName, 2, 80)
+        && isValidString(data.email, 5, 120)
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24 && data.phone.matches('^(\\+92[0-9]{9,10}|0[0-9]{9,10}|)$')))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 40))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('walletBalancePkr' in data) || (data.walletBalancePkr is int && data.walletBalancePkr >= 0 && data.walletBalancePkr <= 100000000))
+        && (!('canPostAds' in data) || data.canPostAds is bool)
+        && data.role in ['buyer', 'seller', 'dealer', 'admin', 'super_admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.email, 5, 120)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidVehicleCondition(cond) {
+      return cond is map
+        && cond.keys().hasAll(['accidentHistory', 'engine', 'exterior', 'interior', 'previousOwners'])
+        && cond.keys().hasOnly(['accidentHistory', 'engine', 'exterior', 'interior', 'previousOwners'])
+        && cond.accidentHistory in ['None', 'Minor Touchup', 'Major Accident']
+        && cond.engine is int && cond.engine >= 1 && cond.engine <= 10
+        && cond.exterior is int && cond.exterior >= 1 && cond.exterior <= 10
+        && cond.interior is int && cond.interior >= 1 && cond.interior <= 10
+        && cond.previousOwners is int && cond.previousOwners >= 0 && cond.previousOwners <= 20;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'id', 'sellerId', 'sellerName', 'sellerType', 'sellerPhone', 'sellerVerified',
+          'title', 'make', 'model', 'year', 'regYear', 'pricePkr', 'negotiable',
+          'mileageKm', 'engineCc', 'transmission', 'fuelType', 'bodyType', 'assembly',
+          'color', 'city', 'regCity', 'description', 'images', 'condition',
+          'status', 'isFeatured', 'viewsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sellerId', 'sellerName', 'sellerType', 'sellerPhone', 'sellerVerified',
+          'dealerId', 'title', 'make', 'model', 'variant', 'year', 'regYear', 'pricePkr', 'negotiable',
+          'mileageKm', 'engineCc', 'transmission', 'fuelType', 'bodyType', 'assembly',
+          'color', 'city', 'regCity', 'description', 'images', 'condition',
+          'status', 'rejectionReason', 'isFeatured', 'featuredStatus', 'assignedBy', 'assignedNote',
+          'viewsCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.sellerId)
+        && isValidString(data.sellerName, 2, 80)
+        && data.sellerType in ['individual', 'dealer']
+        && isValidString(data.sellerPhone, 7, 24)
+        && data.sellerPhone.matches('^(\\+92|0)[0-9\\- ]{8,18}$')
+        && data.sellerVerified is bool
+        && (!('dealerId' in data) || (data.dealerId is string && data.dealerId.size() <= 128))
+        && isValidString(data.title, 4, 120)
+        && isValidString(data.make, 2, 40)
+        && isValidString(data.model, 1, 50)
+        && (!('variant' in data) || (data.variant is string && data.variant.size() <= 60))
+        && data.year is int && data.year >= 1960 && data.year <= 2027
+        && data.regYear is int && data.regYear >= 1960 && data.regYear <= 2027
+        && data.pricePkr is int && data.pricePkr >= 50000 && data.pricePkr <= 500000000
+        && data.negotiable is bool
+        && data.mileageKm is int && data.mileageKm >= 0 && data.mileageKm <= 2000000
+        && data.engineCc is int && data.engineCc >= 0 && data.engineCc <= 10000
+        && data.transmission in ['Automatic', 'Manual', 'CVT', 'DCT']
+        && data.fuelType in ['Petrol', 'Hybrid', 'Electric', 'Diesel', 'CNG']
+        && data.bodyType in ['Sedan', 'Hatchback', 'SUV', 'Crossover', 'Pickup', 'MPV', 'Coupe']
+        && data.assembly in ['Local', 'Imported']
+        && isValidString(data.color, 2, 30)
+        && isValidString(data.city, 2, 40)
+        && isValidString(data.regCity, 2, 40)
+        && isValidString(data.description, 10, 2500)
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 10
+        && data.images[0] is string && data.images[0].size() <= 500000
+        && isValidVehicleCondition(data.condition)
+        && data.status in ['draft', 'pending', 'active', 'rejected', 'sold']
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
+        && data.isFeatured is bool
+        && (!('featuredStatus' in data) || data.featuredStatus in ['none', 'pending_payment', 'featured', 'rejected'])
+        && (!('assignedBy' in data) || (data.assignedBy is string && data.assignedBy.size() <= 128))
+        && (!('assignedNote' in data) || (data.assignedNote is string && data.assignedNote.size() <= 200))
+        && data.viewsCount is int && data.viewsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['id', 'userId', 'vehicleId', 'vehicleTitle', 'pricePkr', 'city', 'year', 'image', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'vehicleId', 'vehicleTitle', 'pricePkr', 'city', 'year', 'image', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.vehicleId)
+        && isValidString(data.vehicleTitle, 2, 120)
+        && data.pricePkr is int && data.pricePkr >= 0
+        && isValidString(data.city, 2, 40)
+        && data.year is int && data.year >= 1960 && data.year <= 2027
+        && isValidString(data.image, 1, 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'id', 'vehicleId', 'vehicleTitle', 'senderId', 'senderName',
+          'senderPhone', 'senderEmail', 'recipientId', 'message', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'vehicleId', 'vehicleTitle', 'senderId', 'senderName',
+          'senderPhone', 'senderEmail', 'recipientId', 'message', 'status',
+          'replyText', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.vehicleId)
+        && isValidString(data.vehicleTitle, 2, 120)
+        && isValidId(data.senderId)
+        && isValidString(data.senderName, 2, 80)
+        && isValidString(data.senderPhone, 7, 24)
+        && isValidString(data.senderEmail, 5, 120)
+        && isValidId(data.recipientId)
+        && isValidString(data.message, 5, 1000)
+        && data.status in ['unread', 'replied', 'closed']
+        && (!('replyText' in data) || (data.replyText is string && data.replyText.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDealer(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'showroomName', 'city', 'address', 'phone', 'whatsapp',
+          'email', 'description', 'establishedYear', 'specialties', 'subscriptionTier',
+          'verificationStatus', 'rating', 'totalSales', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'showroomName', 'city', 'address', 'phone', 'whatsapp',
+          'email', 'description', 'establishedYear', 'specialties', 'subscriptionTier',
+          'verificationStatus', 'rating', 'totalSales', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidString(data.showroomName, 2, 100)
+        && isValidString(data.city, 2, 40)
+        && isValidString(data.address, 5, 200)
+        && isValidString(data.phone, 7, 24)
+        && isValidString(data.whatsapp, 7, 24)
+        && isValidString(data.email, 5, 120)
+        && isValidString(data.description, 10, 1200)
+        && data.establishedYear is int && data.establishedYear >= 1950 && data.establishedYear <= 2027
+        && data.specialties is list && data.specialties.size() >= 1 && data.specialties.size() <= 6
+        && data.specialties[0] is string && data.specialties[0].size() <= 40
+        && data.subscriptionTier in ['standard', 'pro', 'enterprise']
+        && data.verificationStatus in ['pending', 'verified', 'rejected']
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.totalSales is int && data.totalSales >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['id', 'vehicleId', 'vehicleTitle', 'reporterId', 'reason', 'details', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'vehicleId', 'vehicleTitle', 'reporterId', 'reason', 'details', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.vehicleId)
+        && isValidString(data.vehicleTitle, 2, 120)
+        && isValidId(data.reporterId)
+        && isValidString(data.reason, 3, 80)
+        && isValidString(data.details, 5, 800)
+        && data.status in ['open', 'resolved', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'category', 'title', 'slug',
+          'summary', 'content', 'coverImage', 'readTimeMinutes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'category', 'title', 'slug',
+          'summary', 'content', 'coverImage', 'readTimeMinutes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 2, 80)
+        && data.category in ['Car Review', 'Launch', 'Automotive News', 'Price Update', 'Buying Guide', 'Maintenance']
+        && isValidString(data.title, 5, 160)
+        && isValidString(data.slug, 3, 160)
+        && isValidString(data.summary, 10, 400)
+        && isValidString(data.content, 20, 8000)
+        && isValidString(data.coverImage, 1, 500)
+        && data.readTimeMinutes is int && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 60
+        && data.status in ['published', 'draft']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewCar(data) {
+      return data.keys().hasAll([
+          'id', 'make', 'model', 'variant', 'year', 'pricePkr', 'bodyType',
+          'fuelType', 'transmission', 'engineCc', 'horsepower', 'torqueNm',
+          'fuelEconomyKmpl', 'groundClearanceMm', 'airbags', 'warranty',
+          'infotainment', 'dimensions', 'safetyFeatures', 'pros', 'cons',
+          'availability', 'image', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'make', 'model', 'variant', 'year', 'pricePkr', 'bodyType',
+          'fuelType', 'transmission', 'engineCc', 'horsepower', 'torqueNm',
+          'fuelEconomyKmpl', 'groundClearanceMm', 'airbags', 'warranty',
+          'infotainment', 'dimensions', 'safetyFeatures', 'pros', 'cons',
+          'availability', 'image', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidString(data.make, 2, 40)
+        && isValidString(data.model, 1, 50)
+        && isValidString(data.variant, 1, 60)
+        && data.year is int && data.year >= 2020 && data.year <= 2027
+        && data.pricePkr is int && data.pricePkr >= 500000
+        && isValidString(data.bodyType, 2, 30)
+        && isValidString(data.fuelType, 2, 30)
+        && isValidString(data.transmission, 2, 30)
+        && data.engineCc is int && data.engineCc >= 0
+        && isValidString(data.horsepower, 2, 40)
+        && isValidString(data.torqueNm, 2, 40)
+        && isValidString(data.fuelEconomyKmpl, 2, 30)
+        && data.groundClearanceMm is int && data.groundClearanceMm >= 50
+        && data.airbags is int && data.airbags >= 0 && data.airbags <= 14
+        && isValidString(data.warranty, 2, 80)
+        && isValidString(data.infotainment, 2, 120)
+        && isValidString(data.dimensions, 2, 100)
+        && data.safetyFeatures is list && data.safetyFeatures.size() >= 1 && data.safetyFeatures.size() <= 12
+        && data.safetyFeatures[0] is string
+        && data.pros is list && data.pros.size() >= 1 && data.pros.size() <= 6
+        && data.pros[0] is string
+        && data.cons is list && data.cons.size() >= 1 && data.cons.size() <= 6
+        && data.cons[0] is string
+        && data.availability in ['Available', 'Booking Open', 'Coming Soon']
+        && isValidString(data.image, 1, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewCarReview(data) {
+      return data.keys().hasAll(['id', 'carId', 'userId', 'userName', 'rating', 'title', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['id', 'carId', 'userId', 'userName', 'rating', 'title', 'comment', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.carId)
+        && isValidId(data.userId)
+        && isValidString(data.userName, 2, 80)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isValidString(data.title, 3, 100)
+        && isValidString(data.comment, 10, 800)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['id', 'supportWhatsapp', 'heroHeadline', 'heroSubtitle', 'cities', 'makes', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'id', 'supportWhatsapp', 'heroHeadline', 'heroSubtitle', 'cities', 'makes',
+          'featuredAdPricePkr', 'companyBankName', 'companyAccountTitle',
+          'companyAccountNumber', 'companyEasypaisaNumber', 'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.id)
+        && isValidString(data.supportWhatsapp, 7, 24)
+        && isValidString(data.heroHeadline, 5, 120)
+        && isValidString(data.heroSubtitle, 5, 200)
+        && data.cities is list && data.cities.size() >= 1 && data.cities.size() <= 40 && data.cities[0] is string
+        && data.makes is list && data.makes.size() >= 1 && data.makes.size() <= 40 && data.makes[0] is string
+        && (!('featuredAdPricePkr' in data) || (data.featuredAdPricePkr is int && data.featuredAdPricePkr >= 500 && data.featuredAdPricePkr <= 100000))
+        && (!('companyBankName' in data) || isValidString(data.companyBankName, 2, 80))
+        && (!('companyAccountTitle' in data) || isValidString(data.companyAccountTitle, 2, 100))
+        && (!('companyAccountNumber' in data) || isValidString(data.companyAccountNumber, 5, 60))
+        && (!('companyEasypaisaNumber' in data) || isValidString(data.companyEasypaisaNumber, 5, 60))
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedBy);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && isValidString(data.actorEmail, 5, 120)
+        && isValidString(data.action, 3, 80)
+        && isValidString(data.targetType, 2, 40)
+        && isValidString(data.targetId, 1, 128)
+        && isValidString(data.details, 3, 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'type', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'type', 'title', 'message', 'linkPage', 'linkId', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.type in ['listing_submitted', 'listing_approved', 'listing_rejected', 'buyer_inquiry', 'dealer_verification', 'support_ticket', 'featured_payment', 'system']
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.message, 4, 400)
+        && (!('linkPage' in data) || (data.linkPage is string && data.linkPage.size() <= 40))
+        && (!('linkId' in data) || (data.linkId is string && data.linkId.size() <= 128))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSavedSearch(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'filters', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'filters', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidString(data.name, 2, 100)
+        && data.filters is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDealerBranch(data) {
+      return data.keys().hasAll(['id', 'dealerId', 'ownerId', 'branchName', 'city', 'address', 'phone', 'whatsapp', 'managerName', 'isPrimary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'dealerId', 'ownerId', 'branchName', 'city', 'address', 'phone', 'whatsapp', 'managerName', 'isPrimary', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.dealerId)
+        && isValidId(data.ownerId)
+        && isValidString(data.branchName, 2, 100)
+        && isValidString(data.city, 2, 40)
+        && isValidString(data.address, 5, 200)
+        && isValidString(data.phone, 7, 24)
+        && isValidString(data.whatsapp, 7, 24)
+        && isValidString(data.managerName, 2, 80)
+        && data.isPrimary is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'email', 'phone', 'category', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'email', 'phone', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.email, 5, 120)
+        && isValidString(data.phone, 7, 24)
+        && data.category in ['General', 'Ad Moderation', 'Dealer Verification', 'Billing & Featured', 'Bug Report']
+        && isValidString(data.subject, 3, 140)
+        && isValidString(data.message, 10, 1500)
+        && data.status in ['open', 'in_progress', 'resolved']
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomepageBanner(data) {
+      return data.keys().hasAll(['id', 'title', 'subtitle', 'ctaLabel', 'targetPage', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'subtitle', 'ctaLabel', 'targetPage', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 3, 120)
+        && isValidString(data.subtitle, 5, 240)
+        && isValidString(data.ctaLabel, 2, 40)
+        && isValidString(data.targetPage, 2, 40)
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeaturedPayment(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'userEmail', 'requestType', 'packageName',
+          'amountPkr', 'paymentMethod', 'transactionRef', 'senderAccount',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userName', 'userEmail', 'requestType', 'vehicleId',
+          'vehicleTitle', 'packageName', 'amountPkr', 'paymentMethod',
+          'transactionRef', 'senderAccount', 'proofImageUrl', 'status',
+          'adminNote', 'verifiedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidString(data.userName, 2, 80)
+        && isValidString(data.userEmail, 5, 120)
+        && data.requestType in ['featured_ad', 'wallet_topup']
+        && (!('vehicleId' in data) || (data.vehicleId is string && data.vehicleId.size() <= 128))
+        && (!('vehicleTitle' in data) || (data.vehicleTitle is string && data.vehicleTitle.size() <= 120))
+        && isValidString(data.packageName, 2, 80)
+        && data.amountPkr is int && data.amountPkr >= 500 && data.amountPkr <= 500000
+        && data.paymentMethod in ['Bank Transfer', 'JazzCash', 'Easypaisa', 'Raast', 'Account Balance']
+        && isValidString(data.transactionRef, 3, 80)
+        && isValidString(data.senderAccount, 3, 80)
+        && (!('proofImageUrl' in data) || (data.proofImageUrl is string && data.proofImageUrl.size() <= 500000))
+        && data.status in ['pending_verification', 'verified', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+        && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (Strict PII Isolation & Admin-Controlled Wallet/Permissions)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('walletBalancePkr' in incoming()) || incoming().walletBalancePkr == 0 || isBootstrapAdmin())
+        && (!('canPostAds' in incoming()) || incoming().canPostAds == true || isBootstrapAdmin())
+        && (incoming().role in ['buyer', 'seller'] || isBootstrapAdmin());
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && (!('walletBalancePkr' in incoming()) || ('walletBalancePkr' in existing() && incoming().walletBalancePkr == existing().walletBalancePkr))
+            && (!('canPostAds' in incoming()) || ('canPostAds' in existing() && incoming().canPostAds == existing().canPostAds))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'city', 'photoURL', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Admins Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create, update: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming());
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3. Vehicles
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (
+        existing().status == 'active'
+        || (isSignedIn() && (existing().sellerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if existing().status == 'active'
+        || (isSignedIn() && existing().sellerId == request.auth.uid)
+        || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().id == vehicleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            userCanPostAds()
+            && incoming().sellerId == request.auth.uid
+            && incoming().status in ['draft', 'pending']
+            && incoming().isFeatured == false
+            && (!('featuredStatus' in incoming()) || incoming().featuredStatus == 'none')
+            && !('assignedBy' in incoming())
+            && !('assignedNote' in incoming())
+            && incoming().viewsCount == 0
+            && (
+              incoming().sellerVerified == false
+              || ('dealerId' in incoming() && isVerifiedDealerOwner(incoming().dealerId))
+            )
+          )
+        );
+      allow update: if isVerifiedEmail()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().sellerId == request.auth.uid
+            && incoming().sellerId == existing().sellerId
+            && existing().status != 'sold'
+            && incoming().isFeatured == existing().isFeatured
+            && incoming().sellerVerified == existing().sellerVerified
+            && incoming().status in ['draft', 'pending', 'sold']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'make', 'model', 'variant', 'year', 'regYear', 'pricePkr',
+              'negotiable', 'mileageKm', 'engineCc', 'transmission', 'fuelType',
+              'bodyType', 'assembly', 'color', 'city', 'regCity', 'description',
+              'images', 'condition', 'status', 'sellerName', 'sellerPhone', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedEmail() && isValidId(vehicleId) && (
+        isAdmin() || (existing().sellerId == request.auth.uid && existing().status != 'sold')
+      );
+    }
+
+    // 4. Favorites
+    match /favorites/{favoriteId} {
+      allow get: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedEmail()
+        && isValidId(favoriteId)
+        && isValidFavorite(incoming())
+        && incoming().id == favoriteId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid;
+    }
+
+    // 5. Inquiries
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && (
+        existing().senderId == request.auth.uid
+        || existing().recipientId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if (isSignedIn() && (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid))
+        || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().senderId == request.auth.uid
+        && incoming().status == 'unread'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().senderId == existing().senderId
+        && incoming().recipientId == existing().recipientId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().recipientId == request.auth.uid
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'replyText', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // 6. Dealers
+    match /dealers/{dealerId} {
+      allow get: if isValidId(dealerId) && (
+        existing().verificationStatus == 'verified'
+        || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if existing().verificationStatus == 'verified'
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+        || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(dealerId)
+        && isValidDealer(incoming())
+        && incoming().id == dealerId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().verificationStatus == 'pending' || isAdmin());
+      allow update: if isVerifiedEmail()
+        && isValidId(dealerId)
+        && isValidDealer(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().rating == existing().rating
+            && incoming().totalSales == existing().totalSales
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'showroomName', 'city', 'address', 'phone', 'whatsapp',
+              'email', 'description', 'establishedYear', 'specialties',
+              'subscriptionTier', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(dealerId);
+    }
+
+    // 7. Reports
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if (isSignedIn() && existing().reporterId == request.auth.uid) || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().id == reportId
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // 8. Articles (News & Reviews)
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isBootstrapAdmin();
+      allow create: if isAdmin()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().id == articleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(articleId);
+    }
+
+    // 9. New Cars Catalog
+    match /newCars/{carId} {
+      allow get: if isValidId(carId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(carId)
+        && isValidNewCar(incoming())
+        && incoming().id == carId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(carId)
+        && isValidNewCar(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(carId);
+    }
+
+    // 10. New Car Reviews
+    match /newCarReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(reviewId)
+        && isValidNewCarReview(incoming())
+        && incoming().id == reviewId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedEmail() && isValidId(reviewId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 11. Site Settings
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidSiteSettings(incoming())
+        && incoming().id == settingId
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 12. Activity Logs
+    match /activityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isBootstrapAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().id == logId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 13. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (incoming().userId == request.auth.uid || isAdmin() || incoming().type in ['buyer_inquiry', 'support_ticket', 'featured_payment']);
+      allow update: if isVerifiedEmail()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 14. Saved Searches
+    match /savedSearches/{searchId} {
+      allow get: if isSignedIn() && isValidId(searchId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedEmail()
+        && isValidId(searchId)
+        && isValidSavedSearch(incoming())
+        && incoming().id == searchId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(searchId) && existing().userId == request.auth.uid;
+    }
+
+    // 15. Dealer Branches
+    match /dealerBranches/{branchId} {
+      allow get: if isValidId(branchId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(branchId)
+        && isValidDealerBranch(incoming())
+        && incoming().id == branchId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(branchId)
+        && isValidDealerBranch(incoming())
+        && incoming().id == existing().id
+        && incoming().dealerId == existing().dealerId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'branchName', 'city', 'address', 'phone', 'whatsapp', 'managerName', 'isPrimary', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedEmail() && isValidId(branchId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 16. Support Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().id == ticketId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // 17. Homepage Banners
+    match /homepageBanners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isBootstrapAdmin();
+      allow create: if isAdmin()
+        && isValidId(bannerId)
+        && isValidHomepageBanner(incoming())
+        && incoming().id == bannerId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(bannerId)
+        && isValidHomepageBanner(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    // 18. Featured Payments & Account Deposits
+    match /featuredPayments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isBootstrapAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(paymentId)
+        && isValidFeaturedPayment(incoming())
+        && incoming().id == paymentId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending_verification'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('verifiedBy' in incoming())
+        && !('adminNote' in incoming())
+        && (
+          incoming().requestType == 'wallet_topup'
+          || (
+            'vehicleId' in incoming()
+            && isValidId(incoming().vehicleId)
+            && exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId))
+            && get(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)).data.sellerId == request.auth.uid
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && isValidFeaturedPayment(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'verifiedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+  }
+}

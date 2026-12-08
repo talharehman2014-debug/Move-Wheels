@@ -1,0 +1,6 @@
+{
+  "name": "Move Wheels",
+  "description": "Pakistan's premier automotive marketplace to buy, sell, compare, and explore new and used cars across Karachi, Lahore, Islamabad, and beyond.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

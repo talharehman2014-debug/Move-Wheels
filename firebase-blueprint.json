@@ -1,0 +1,480 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated Move Wheels user profile with strict PII isolation and server-validated RBAC role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 24, "pattern": "^(\\+92[0-9]{9,10}|0[0-9]{9,10}|)$" },
+        "city": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "role": { "type": "string", "enum": ["buyer", "seller", "dealer", "admin", "super_admin"] },
+        "walletBalancePkr": { "type": "integer" },
+        "canPostAds": { "type": "boolean" },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator grant document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Used or dealership vehicle advertisement in Pakistan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "sellerType": { "type": "string", "enum": ["individual", "dealer"] },
+        "sellerPhone": { "type": "string", "minLength": 7, "maxLength": 24, "pattern": "^(\\+92|0)[0-9\\- ]{8,18}$" },
+        "sellerVerified": { "type": "boolean" },
+        "dealerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "make": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "variant": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "year": { "type": "integer" },
+        "regYear": { "type": "integer" },
+        "pricePkr": { "type": "integer" },
+        "negotiable": { "type": "boolean" },
+        "mileageKm": { "type": "integer" },
+        "engineCc": { "type": "integer" },
+        "transmission": { "type": "string", "enum": ["Automatic", "Manual", "CVT", "DCT"] },
+        "fuelType": { "type": "string", "enum": ["Petrol", "Hybrid", "Electric", "Diesel", "CNG"] },
+        "bodyType": { "type": "string", "enum": ["Sedan", "Hatchback", "SUV", "Crossover", "Pickup", "MPV", "Coupe"] },
+        "assembly": { "type": "string", "enum": ["Local", "Imported"] },
+        "color": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "regCity": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "images": { "type": "array", "description": "Bounded up to 10 image URLs or data URIs" },
+        "condition": { "type": "object" },
+        "status": { "type": "string", "enum": ["draft", "pending", "active", "rejected", "sold"] },
+        "rejectionReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "isFeatured": { "type": "boolean" },
+        "featuredStatus": { "type": "string", "enum": ["none", "pending_payment", "featured", "rejected"] },
+        "assignedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "assignedNote": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "viewsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "sellerId", "sellerName", "sellerType", "sellerPhone", "sellerVerified",
+        "title", "make", "model", "year", "regYear", "pricePkr", "negotiable",
+        "mileageKm", "engineCc", "transmission", "fuelType", "bodyType", "assembly",
+        "color", "city", "regCity", "description", "images", "condition",
+        "status", "isFeatured", "viewsCount", "createdAt", "updatedAt"
+      ]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User saved vehicle bookmark.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "pricePkr": { "type": "integer" },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "year": { "type": "integer" },
+        "image": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "vehicleId", "vehicleTitle", "pricePkr", "city", "year", "image", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Buyer inquiry sent to a vehicle seller or dealership.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "senderPhone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "senderEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["unread", "replied", "closed"] },
+        "replyText": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "vehicleId", "vehicleTitle", "senderId", "senderName",
+        "senderPhone", "senderEmail", "recipientId", "message", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Dealer": {
+      "title": "Dealer",
+      "description": "Dealership profile and showroom verification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "showroomName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "establishedYear": { "type": "integer" },
+        "specialties": { "type": "array" },
+        "subscriptionTier": { "type": "string", "enum": ["standard", "pro", "enterprise"] },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "rating": { "type": "number" },
+        "totalSales": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "showroomName", "city", "address", "phone", "whatsapp",
+        "email", "description", "establishedYear", "specialties", "subscriptionTier",
+        "verificationStatus", "rating", "totalSales", "createdAt", "updatedAt"
+      ]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User complaint or suspicious listing report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "vehicleId", "vehicleTitle", "reporterId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Automotive news, car review, buying guide, or maintenance guide.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Car Review", "Launch", "Automotive News", "Price Update", "Buying Guide", "Maintenance"] },
+        "title": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "content": { "type": "string", "minLength": 20, "maxLength": 8000 },
+        "coverImage": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "readTimeMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "authorId", "authorName", "category", "title", "slug",
+        "summary", "content", "coverImage", "readTimeMinutes", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "NewCar": {
+      "title": "NewCar",
+      "description": "New car model catalog entry for Pakistan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "make": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "variant": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "year": { "type": "integer" },
+        "pricePkr": { "type": "integer" },
+        "bodyType": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "fuelType": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "transmission": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "engineCc": { "type": "integer" },
+        "horsepower": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "torqueNm": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fuelEconomyKmpl": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "groundClearanceMm": { "type": "integer" },
+        "airbags": { "type": "integer" },
+        "warranty": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "infotainment": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "dimensions": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "safetyFeatures": { "type": "array" },
+        "pros": { "type": "array" },
+        "cons": { "type": "array" },
+        "availability": { "type": "string", "enum": ["Available", "Booking Open", "Coming Soon"] },
+        "image": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "make", "model", "variant", "year", "pricePkr", "bodyType",
+        "fuelType", "transmission", "engineCc", "horsepower", "torqueNm",
+        "fuelEconomyKmpl", "groundClearanceMm", "airbags", "warranty",
+        "infotainment", "dimensions", "safetyFeatures", "pros", "cons",
+        "availability", "image", "createdAt", "updatedAt"
+      ]
+    },
+    "NewCarReview": {
+      "title": "NewCarReview",
+      "description": "Verified user review on a new car model.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "comment": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "carId", "userId", "userName", "rating", "title", "comment", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global platform configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supportWhatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "heroHeadline": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "heroSubtitle": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "cities": { "type": "array" },
+        "makes": { "type": "array" },
+        "featuredAdPricePkr": { "type": "integer" },
+        "companyBankName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "companyAccountTitle": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "companyAccountNumber": { "type": "string", "minLength": 5, "maxLength": 60 },
+        "companyEasypaisaNumber": { "type": "string", "minLength": 5, "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "supportWhatsapp", "heroHeadline", "heroSubtitle", "cities", "makes", "updatedAt", "updatedBy"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app user notification triggered by inquiries, ad moderation, dealer approvals, or support updates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["listing_submitted", "listing_approved", "listing_rejected", "buyer_inquiry", "dealer_verification", "support_ticket", "featured_payment", "system"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "linkPage": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "linkId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "title", "message", "read", "createdAt"]
+    },
+    "SavedSearch": {
+      "title": "SavedSearch",
+      "description": "User saved vehicle search preset in Buy Used Cars.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "filters": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "filters", "createdAt"]
+    },
+    "DealerBranch": {
+      "title": "DealerBranch",
+      "description": "Showroom branch location managed by a registered dealer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dealerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "managerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "isPrimary": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dealerId", "ownerId", "branchName", "city", "address", "phone", "whatsapp", "managerName", "isPrimary", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket submitted through Contact Us.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "category": { "type": "string", "enum": ["General", "Ad Moderation", "Dealer Verification", "Billing & Featured", "Bug Report"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminReply": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "email", "phone", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "HomepageBanner": {
+      "title": "HomepageBanner",
+      "description": "Promotional banner managed by administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "subtitle": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "ctaLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetPage": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subtitle", "ctaLabel", "targetPage", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "FeaturedPayment": {
+      "title": "FeaturedPayment",
+      "description": "User payment submission for Featured Ad placement or Account Wallet top-up pending company verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "userEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "requestType": { "type": "string", "enum": ["featured_ad", "wallet_topup"] },
+        "vehicleId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "vehicleTitle": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "packageName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "amountPkr": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["Bank Transfer", "JazzCash", "Easypaisa", "Raast", "Account Balance"] },
+        "transactionRef": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "senderAccount": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "proofImageUrl": { "type": "string", "minLength": 0, "maxLength": 500000 },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
+        "adminNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "verifiedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "userName", "userEmail", "requestType", "packageName",
+        "amountPkr", "paymentMethod", "transactionRef", "senderAccount",
+        "status", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles isolated to owner and admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role registry."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Used and dealer vehicle listings."
+    },
+    "/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Saved user vehicle favorites."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Buyer inquiries and seller replies."
+    },
+    "/dealers/{dealerId}": {
+      "schema": { "$ref": "#/entities/Dealer" },
+      "description": "Dealership profiles and showroom records."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User reports against listings."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Automotive news, reviews, and buying guides."
+    },
+    "/newCars/{carId}": {
+      "schema": { "$ref": "#/entities/NewCar" },
+      "description": "New car catalog for Pakistan."
+    },
+    "/newCarReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/NewCarReview" },
+      "description": "User reviews on new cars."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global platform configuration."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Admin audit trail logs."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications."
+    },
+    "/savedSearches/{searchId}": {
+      "schema": { "$ref": "#/entities/SavedSearch" },
+      "description": "Saved vehicle search filters."
+    },
+    "/dealerBranches/{branchId}": {
+      "schema": { "$ref": "#/entities/DealerBranch" },
+      "description": "Dealer showroom branch locations."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets."
+    },
+    "/homepageBanners/{bannerId}": {
+      "schema": { "$ref": "#/entities/HomepageBanner" },
+      "description": "Admin-managed promotional banners."
+    },
+    "/featuredPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeaturedPayment" },
+      "description": "Featured ad & account wallet payment requests verified by Move Wheels company admins."
+    }
+  }
+}
